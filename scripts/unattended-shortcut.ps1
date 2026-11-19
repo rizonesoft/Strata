@@ -42,7 +42,7 @@ $mark = "conclave-unattended: $Project"
 $sha = [System.Security.Cryptography.SHA256]::Create()
 $digest = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Project.ToLowerInvariant()))
 $key = -join ($digest[0..3] | ForEach-Object { $_.ToString('x2') })
-$labels = @{ claude = 'Claude'; codex = 'Codex'; agy = 'Carbon' }
+$labels = @{ claude = 'Claude'; codex = 'Codex'; agy = 'Gemini' }
 
 function Refuse([string]$why) { "unattended-shortcut: $why; nothing was written"; exit 1 }
 

@@ -125,11 +125,11 @@ class ShortcutTest(unittest.TestCase):
         # The command itself (it starts the run, and waits for Enter when it cannot) is the Linux entry's, run in bash
         # by DesktopEntryTest; the live proof in the findings file ran it through the real wsl.exe.
         self.install()
-        self.assertEqual(self.links(), ["My Proj's Carbon campaign.lnk", "My Proj's Claude campaign.lnk"])
+        self.assertEqual(self.links(), ["My Proj's Claude campaign.lnk", "My Proj's Gemini campaign.lnk"])
         translated = next(c for c in self.calls() if c[3:5] == ["wslpath", "-a"])
         linux = "/mnt/" + translated[5][0].lower() + translated[5][2:].replace("\\", "/")
         self.assertTrue(linux.endswith("/My Proj's"), linux)
-        for label, agent in (("Carbon", "agy"), ("Claude", "claude")):
+        for label, agent in (("Gemini", "agy"), ("Claude", "claude")):
             with self.subTest(agent):
                 link = self.read_link(self.desk / f"My Proj's {label} campaign.lnk")
                 self.assertEqual(Path(link["target"]).stem, "pwsh")

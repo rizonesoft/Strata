@@ -4,7 +4,7 @@
 #
 #   pwsh scripts/start-run.ps1                    start the run in Claude Code (the latest Opus), elevated
 #   pwsh scripts/start-run.ps1 -Runner agy        start it in Antigravity on Gemini 4 Neon (medium effort)
-#   pwsh scripts/start-run.ps1 -InstallShortcut   put "Strata Claude campaign" and "Strata Carbon campaign" on the
+#   pwsh scripts/start-run.ps1 -InstallShortcut   put "Strata Claude campaign" and "Strata Gemini campaign" on the
 #                                                 desktop, each running the line above for its runner
 #   pwsh scripts/start-run.ps1 -DryRun            print what would run or be written, and change nothing
 #   pwsh scripts/start-run.ps1 -NoElevate         start without administrator rights (see below)
@@ -69,7 +69,7 @@ $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIde
 $shortcuts = @(
   @{ Runner = 'claude'; Name = 'Strata Claude campaign'; Icon = 'strata-campaign-claude.ico'
      Description = 'Start the Strata campaign in Claude Code (the latest Opus), elevated' },
-  @{ Runner = 'agy'; Name = 'Strata Carbon campaign'; Icon = 'strata-campaign-carbon.ico'
+  @{ Runner = 'agy'; Name = 'Strata Gemini campaign'; Icon = 'strata-campaign-carbon.ico'
      Description = 'Start the Strata campaign in Google Antigravity on Gemini 4 Neon (medium effort), elevated' }
 )
 $title = ($shortcuts | Where-Object { $_.Runner -eq $Runner }).Name
