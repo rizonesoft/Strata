@@ -1,15 +1,15 @@
-# Starts Strata's campaign run: an interactive agent session in this checkout, in its own window, with every
+﻿# Starts Strata's campaign run: an interactive agent session in this checkout, in its own window, with every
 # permission prompt off and its goal set. The run starts only when the operator starts it, and ends when its window
 # closes, it crashes or the machine restarts: nothing here, or anywhere in the repository, starts or resumes it.
 #
 #   pwsh scripts/start-run.ps1                    start the run in Claude Code (the latest Opus), elevated
-#   pwsh scripts/start-run.ps1 -Runner agy        start it in Antigravity on Orchestrator (Carbon)
+#   pwsh scripts/start-run.ps1 -Runner agy        start it in Antigravity on Gemini 4 Neon (medium effort)
 #   pwsh scripts/start-run.ps1 -InstallShortcut   put "Strata Claude campaign" and "Strata Carbon campaign" on the
 #                                                 desktop, each running the line above for its runner
 #   pwsh scripts/start-run.ps1 -DryRun            print what would run or be written, and change nothing
 #   pwsh scripts/start-run.ps1 -NoElevate         start without administrator rights (see below)
 #   pwsh scripts/start-run.ps1 -Model sonnet      start on another model
-#   pwsh scripts/start-run.ps1 -Effort high       start the Claude runner at another effort (default medium)
+#   pwsh scripts/start-run.ps1 -Effort high       start the runner at another effort (default medium)
 #   pwsh scripts/start-run.ps1 -TakeOver          take over a held run guard without being asked
 #
 # Why elevated (owner decision 2026-11-17). One section of the plan, D00 T01 §4, builds the fixture disk image, which
@@ -61,7 +61,7 @@ if ($GoalBase64) { $Goal = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64
 $customGoal = $Goal
 $customGuard = $GuardFile
 $tokenName = 'CLAUDE_CODE_OAUTH_TOKEN'
-if (-not $Model) { $Model = if ($Runner -eq 'agy') { 'gemini-pro-orchestrator' } else { 'opus' } }
+if (-not $Model) { $Model = if ($Runner -eq 'agy') { 'gemini-4-neon-medium' } else { 'opus' } }
 if (-not $GuardFile) { $GuardFile = Join-Path $repo 'build\claude-campaign-guard.json' }
 $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
@@ -70,7 +70,7 @@ $shortcuts = @(
   @{ Runner = 'claude'; Name = 'Strata Claude campaign'; Icon = 'strata-campaign-claude.ico'
      Description = 'Start the Strata campaign in Claude Code (the latest Opus), elevated' },
   @{ Runner = 'agy'; Name = 'Strata Carbon campaign'; Icon = 'strata-campaign-carbon.ico'
-     Description = 'Start the Strata campaign in Google Antigravity on Orchestrator (Carbon), elevated' }
+     Description = 'Start the Strata campaign in Google Antigravity on Gemini 4 Neon (medium effort), elevated' }
 )
 $title = ($shortcuts | Where-Object { $_.Runner -eq $Runner }).Name
 
@@ -141,7 +141,8 @@ if ($Goal.Length -gt 4000) { "the goal is $($Goal.Length) characters; Claude Cod
 
 if ($Runner -eq 'agy') {
   $agent = 'agy'
-  $arguments = @("--model=$Model", '--dangerously-skip-permissions', "--prompt-interactive=$Goal")
+  $agyEffort = if ($Model -match '^(gemini-pro-orchestrator|Orchestrator\b)') { @() } else { @("--effort=$Effort") }
+  $arguments = @("--model=$Model") + $agyEffort + @('--dangerously-skip-permissions', "--prompt-interactive=$Goal")
 } else {
   $agent = 'claude'
   $session = [guid]::NewGuid().ToString()
