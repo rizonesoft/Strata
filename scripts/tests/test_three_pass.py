@@ -326,6 +326,46 @@ class Chain(ThreePass):
         self.assertEqual((data["passes_spent"], data["completion"]["candidate"]), (5, restored))
         self.assertTrue(graph.graph(self.repo)["D00 T01 §1"].done)
 
+    def test_a_below_blocking_reconciliation_on_a_changed_contract_takes_another(self):
+        # D00 T04 §1, 2026-11-26: a reconciliation ended with P3 gaps (below blocking = ["P1", "P2"]) on a
+        # candidate whose section contract had changed since the failed completion; `stamp` refused `:filed` and
+        # the dispatcher refused another reconciliation. Restoring the contract must take another reconciliation
+        # and stamp cleanly.
+        library = SCRIPTS_DIR / "lib/todo_graph.py"
+        if not library.is_file():
+            library = SCRIPTS_DIR.parent.parent.parent / "todo/templates/scripts/lib/todo_graph.py"
+        if not library.is_file():
+            self.skipTest("the todo kit's scripts/lib/todo_graph.py is not beside this reviewer kit")
+        (self.repo / "scripts/lib").mkdir(exist_ok=True)
+        shutil.copy(library, self.repo / "scripts/lib/todo_graph.py")
+        todo = "todo/00-core/TODO-01-core.md"
+        section = TODO_FILE.replace("{how}", "{how}")
+        indexes = {"todo/00-core/INDEX.md": "# Index\n- TODO-01-core.md\n",
+                   "todo/TODO-00-INDEX.md": "# Index\n- 00-core/TODO-01-core.md\n"}
+        blocking = PIN.replace("pass_cap = 5", 'pass_cap = 5\nblocking = ["P1", "P2"]')
+        self.base = self.commit("section", {todo: section.format(how="a mutation fails it"),
+                                            ".conclave/reviewers.toml": blocking, **indexes})
+        self.to_completion()
+        changed = self.commit("reworded", {todo: section.format(how="another mutation fails it")})
+        self.resolve(changed)
+        self.ok("reconciliation", changed, top="P3", gaps=True)
+        restored = self.commit("restored", {todo: section.format(how="a mutation fails it")})
+        self.resolve(restored)
+        self.ok("reconciliation", restored)
+        self.refused("reconciliation", restored, "already returned complete")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("todo_graph_under_test_p3", self.repo / "scripts/lib/todo_graph.py")
+        graph = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = graph
+        spec.loader.exec_module(graph)
+        record = RECORD
+        receipt = graph.stamp(self.repo, "D00 T01 §1", restored, [{"round": 1, "report": record, "verdict": "clean"}],
+                              ["true -> ok"], "2026-11-26", completion={"report": record, "verdict": "reconciled"},
+                              plan=record)
+        data = json.loads((self.repo / receipt).read_text(encoding="utf-8"))
+        self.assertEqual((data["passes_spent"], data["completion"]["candidate"]), (5, restored))
+        self.assertTrue(graph.graph(self.repo)["D00 T01 §1"].done)
+
     def test_an_older_todo_library_beside_the_dispatcher_never_crashes_it(self):
         # Round 1 of D01 T02 §11: the reviewer kit updates apart from the todo kit, so the library beside the
         # dispatcher may predate reconciliation_settles, or hold neither function.
@@ -684,8 +724,15 @@ class Caps(ThreePass):
     def test_a_section_that_has_spent_its_passes_is_refused(self):
         last = self.gaps_until_refused(["P2", "P2", "P2"])   # plan, round, completion, two reconciliations: five
         again = self.commit("repair again", {"src/app/a.py": "x = 9\n"})
-        self.refused("reconciliation", again, "has spent its 5 review passes (pass_cap)")
+        # A pin that does not say otherwise ships at the cap.
+        self.refused("reconciliation", again, "has spent its 5 review passes (pass_cap) and ships (at_cap)")
         del last
+
+    def test_a_pin_that_holds_at_the_cap_keeps_the_section_blocked(self):
+        self.base = self.commit("hold", {".conclave/reviewers.toml": PIN.replace("pass_cap = 5",
+                                                                                 'pass_cap = 4\nat_cap = "hold"')})
+        self.gaps_until_refused(["P2", "P2"])
+        self.refused("reconciliation", self.commit("again", {"src/app/a.py": "x = 9\n"}), "(pass_cap); it stays blocked")
 
     def test_the_cap_is_the_one_in_the_sections_own_pin(self):
         self.base = self.commit("cap 4", {".conclave/reviewers.toml": PIN.replace("pass_cap = 5", "pass_cap = 4")})
@@ -693,6 +740,19 @@ class Caps(ThreePass):
         # Raising the cap in a later commit does not reach a section whose plan review read the earlier pin.
         again = self.commit("cap 9", {".conclave/reviewers.toml": PIN.replace("pass_cap = 5", "pass_cap = 9")})
         self.refused("reconciliation", again, "has spent its 4 review passes (pass_cap)")
+
+    def test_a_section_at_a_cap_that_ships_is_told_to_stamp_capped(self):
+        self.base = self.commit("ship", {".conclave/reviewers.toml": PIN.replace("pass_cap = 5",
+                                                                                 'pass_cap = 4')})
+        self.gaps_until_refused(["P2", "P2"])
+        again = self.commit("repair again", {"src/app/a.py": "x = 9\n"})
+        self.refused("reconciliation", again, "has spent its 4 review passes (pass_cap) and ships (at_cap)")
+
+    def test_a_later_pin_that_ships_lowers_the_cap_of_a_section_under_review(self):
+        self.gaps_until_refused(["P2"])  # three of five passes spent
+        lower = self.commit("ship at 3", {".conclave/reviewers.toml": PIN.replace("pass_cap = 5",
+                                                                                  'pass_cap = 3')})
+        self.refused("reconciliation", lower, "has spent its 3 review passes (pass_cap) and ships (at_cap)")
 
     def test_no_progress_cap_counts_reconciliations_that_got_no_less_severe(self):
         stalled = PIN.replace("pass_cap = 5", "pass_cap = 30\nno_progress_cap = 2")
@@ -706,7 +766,7 @@ class Caps(ThreePass):
         self.assertEqual(result.returncode, 1)
         self.ok("reconciliation", mid, gaps=True, top="P2")
         last = self.commit("repair last", {"src/app/a.py": "x = 51\n"})
-        self.refused("reconciliation", last, "made no progress (no_progress_cap 2)")
+        self.refused("reconciliation", last, "made no progress (no_progress_cap 2), so it ships (at_cap)")
 
     def test_without_no_progress_cap_only_pass_cap_stops_the_loop(self):
         self.base = self.commit("cap 8", {".conclave/reviewers.toml": PIN.replace("pass_cap = 5", "pass_cap = 8")})
@@ -749,7 +809,7 @@ class Recurrence(ThreePass):
         self.to_completion()
         self.reconcile(2)
         self.reconcile(3)
-        self.refused("reconciliation", self.next_candidate(), "reported open in 3 passes (recurrence_cap 3)")
+        self.refused("reconciliation", self.next_candidate(), "(recurrence_cap 3), so the section ships (at_cap)")
 
     def test_new_findings_at_one_severity_keep_the_chain_running(self):
         self.to_completion()
@@ -1025,11 +1085,13 @@ class NoLenses(ThreePass):
 
 
 class Antigravity(ThreePass):
-    def test_a_pass_reviewed_through_antigravity_records_the_scheduled_effort(self):
-        # Completion review of D00 T01 §3: the record held no effort, so the stamp's replay of the schedule refused it.
-        argon = PIN.replace('cli = "codex"\nmodel = "gpt-6.1-sol"\neffort = "xhigh"',
-                            'cli = "agy"\nmodel = "gemini-4-argon-medium"').replace('gemini = ["sol"]\n', "")
-        self.base = self.commit("antigravity reviewer", {".conclave/reviewers.toml": argon})
+    def test_a_pass_reviewed_through_antigravity_passes_and_records_the_scheduled_effort(self):
+        # Neon accepts explicit scheduled efforts (including mixed efforts and step-omitted overrides).
+        neon = PIN.replace('cli = "codex"\nmodel = "gpt-6.1-sol"\neffort = "xhigh"',
+                           'cli = "agy"\nmodel = "gemini-4-neon-medium"\neffort = "high"').replace(
+            'gemini = ["sol"]\n', "").replace(
+            '[schedule.completion]\neffort = "medium"', '[schedule.completion]\neffort = "low"')
+        self.base = self.commit("antigravity reviewer", {".conclave/reviewers.toml": neon})
         module = self.module()
         schedule = module.load_pin(self.repo / ".conclave/reviewers.toml")["schedule"]
         say = reply("plan", LENSES["plan"])
@@ -1037,11 +1099,20 @@ class Antigravity(ThreePass):
                                         "--candidate", self.base, "--record", str(self.record), agy="say", say=say)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((summary["cli"], summary["effort"]), ("agy", "medium"))
-        # No effort flag reaches agy; the prompt itself (passed inline as -p= on Linux) does mention the effort.
-        self.assertFalse([a for a in self.calls()[-1]["argv"] if "effort" in a and not a.startswith("-p=")])
+        self.assertIn("--effort=medium", self.calls()[-1]["argv"])
         (entry,) = self.findings()["plans"]
         expected = module.scheduled(schedule, "plan", [], False)
         self.assertEqual((entry["effort"], entry["lenses"]), (expected["effort"], expected["lenses"]))
+
+        # A step without effort overrides the reviewer-level default and passes no --effort flag.
+        omitted = neon.replace('[schedule.plan]\neffort = "medium"\n', '[schedule.plan]\n')
+        base2 = self.commit("antigravity omitted step effort", {".conclave/reviewers.toml": omitted})
+        rec2 = self.repo / "docs/reviews/01-x/D01-T01-s2.md"
+        result2, summary2 = self.dispatch("--kind", "plan", "--writer", "claude", "--prompt", str(self.prompt),
+                                          "--candidate", base2, "--record", str(rec2), agy="say", say=say)
+        self.assertEqual(result2.returncode, 0, result2.stdout + result2.stderr)
+        self.assertIsNone(summary2["effort"])
+        self.assertFalse([a for a in self.calls()[-1]["argv"] if a.startswith("--effort")])
 
 
 class Decoding(ThreePass):

@@ -116,7 +116,7 @@ WRITERS, CLIS, FAMILY, WRITER_FAMILY = review_pin.WRITERS, review_pin.CLIS, revi
 EFFORTS, LENSES, THREE_PASS = review_pin.EFFORTS, review_pin.LENSES, review_pin.THREE_PASS
 highest, returned_review, scheduled = review_pin.highest, review_pin.returned_review, review_pin.scheduled
 lens_block, check_schedule, check_step = review_pin.lens_block, review_pin.check_schedule, review_pin.check_step
-declared_highest, pass_cap = review_pin.declared_highest, review_pin.pass_cap
+declared_highest = review_pin.declared_highest
 # Antigravity takes the prompt only as the -p value. Past this size it gets a pointer to the prompt file instead.
 # Windows caps a whole command line at 32,767 characters; Linux caps one argument at 128 KiB.
 ARGV_PROMPT_LIMIT = 24_000 if os.name == "nt" else 100_000
@@ -212,8 +212,9 @@ def _agy_uses_prompt_file(executable, prompt):
 
 def command(reviewer, executable, prompt, prompt_path, output_path, timeout, effort=None):
     """The argv and stdin for one read-only review. The model comes only from the pin, and the effort from the pin's
-    reviewer or, when the pin has a [schedule], from the step it schedules for this pass (Antigravity takes none).
-    When neither sets one, no effort argument is passed and the CLI's own configuration decides."""
+    reviewer or, when the pin has a [schedule], from the step it schedules for this pass (Antigravity Orchestrator
+    models reject `--effort` and never receive one). When neither sets one, no effort argument is passed and the CLI's
+    own configuration decides."""
     cli, model = reviewer["cli"], reviewer["model"]
     if cli == "codex":
         return [executable, "exec", "-m", model, *(["-c", f"model_reasoning_effort={effort}"] if effort else []),
@@ -227,7 +228,8 @@ def command(reviewer, executable, prompt, prompt_path, output_path, timeout, eff
     if _agy_uses_prompt_file(executable, prompt):
         text = f"Follow the review instructions in the file {prompt_path} exactly. Do not modify any file."
     model_flag, sandbox_flag, settings_flag, timeout_flag, prompt_flag = AGY_FLAGS
-    return [executable, model_flag, model, sandbox_flag, settings_flag, str(agy_settings_path(output_path)),
+    effort_args = [f"{AGY_EFFORT_FLAG}={effort}"] if effort and not review_pin.is_agy_orchestrator(model) else []
+    return [executable, model_flag, model, *effort_args, sandbox_flag, settings_flag, str(agy_settings_path(output_path)),
             timeout_flag, f"{timeout}s", f"{prompt_flag}={text}"], None
 
 
@@ -235,11 +237,14 @@ def command(reviewer, executable, prompt, prompt_path, output_path, timeout, eff
 # each against the installed CLI's own --help (D00 T02 §2), so a release that renames one is seen at once instead of
 # turning every Antigravity review into "no review".
 AGY_FLAGS = ("--model", "--sandbox", "--settings", "--print-timeout", "-p")
+AGY_EFFORT_FLAG = "--effort"
 
 
-def agy_flags_missing(help_text):
-    """The flags of AGY_FLAGS the CLI's --help text does not list as whole words (`--print` is not `--print-timeout`)."""
-    return [flag for flag in AGY_FLAGS
+def agy_flags_missing(help_text, *, need_effort=False):
+    """The flags of AGY_FLAGS (plus AGY_EFFORT_FLAG when need_effort is True) that the CLI's --help text does not list
+    as whole words (`--print` is not `--print-timeout`)."""
+    flags = AGY_FLAGS + ((AGY_EFFORT_FLAG,) if need_effort else ())
+    return [flag for flag in flags
             if re.search(r"(?<![\w-])" + re.escape(flag) + r"(?![\w-])", help_text) is None]
 
 
@@ -547,11 +552,9 @@ def review(pin, writer, prompt_path, timeout, plan=None, kind="round"):
     # replay it: a step without an effort passes none, whatever the reviewer's own. Without a schedule the reviewer's
     # effort runs. With neither, no effort is passed and the CLI's own configuration decides.
     effort = plan["effort"] if plan else reviewer.get("effort")
-    if reviewer["cli"] == "agy":
-        # Antigravity takes no effort argument: it runs at the effort its model name carries. That is the scheduled
-        # effort whenever the name ends with it (a three-pass pin loads only so), and then the record says so, as the
-        # stamp's replay of the schedule expects; otherwise nothing is claimed.
-        effort = effort if effort and reviewer["model"].endswith(f"-{effort}") else None
+    if reviewer["cli"] == "agy" and review_pin.is_agy_orchestrator(reviewer["model"]):
+        # Orchestrator models manage effort internally and reject --effort; never pass or claim one.
+        effort = None
     lenses = plan["lenses"] if plan else []
     schedule = pin.get("schedule", {})
     three_pass = schedule.get("policy") == THREE_PASS
@@ -1048,6 +1051,16 @@ def committed_pin(sha):
         raise Refused(f"the reviewer pin at {sha} does not load: {exc}") from None
 
 
+def current_schedule(candidate):
+    """The [schedule] of the pin committed at `candidate`, or None: what a section under review reads its cap against
+    (`review_pin.section_cap`). A pin there that does not load never stops a section, which has its own."""
+    try:
+        held = committed_pin(candidate)
+    except Refused:
+        return None
+    return held.get("schedule") if held else None
+
+
 def section_pin(pin_path, record_path, kind, candidate):
     """The pin a pass runs under.
 
@@ -1382,10 +1395,10 @@ def check_three_pass_order(kind, record_path, candidate, schedule):
     """The order of a three-pass section's passes: the plan review, one round on a candidate descending from it, one
     completion review, then reconciliations only after a completion that returned gaps, each on a candidate
     descending from the pass before, until one returns complete. A reconciliation is also refused once the section
-    has spent its `pass_cap` returned passes, after `no_progress_cap` reconciliations in a row whose worst finding is
-    no less severe than the pass before, and after a pass whose worst finding is below the pin's `blocking` levels
-    (those findings are filed, not reviewed again). Refused here so that a pass out of order never spends a review;
-    the stamp holds the receipt to the same order. A findings file not named for a section has no order."""
+    has spent its `pass_cap` returned passes (`review_pin.section_cap`), after `no_progress_cap` reconciliations in a
+    row whose worst finding is no less severe than the pass before, and after a pass whose worst finding is below the
+    pin's `blocking` levels (those findings are filed, not reviewed again). Refused here so that a pass out of order
+    never spends a review; the stamp holds the receipt to the same order. A findings file not named for a section has no order."""
     if not section_record(record_path):
         return
     raw_text = existing_findings(Path(record_path), f"{kind} review")
@@ -1420,21 +1433,29 @@ def check_three_pass_order(kind, record_path, candidate, schedule):
         if len(rounds) != 1 or len(completions) != 1 or not ended_gaps(completions[0]):
             raise Refused("a reconciliation follows one round and a completion review that returned gaps")
         chain = [completions[0], *reconciled]
-        # A reconciliation that ended complete on a candidate whose contract differs from the failed completion's
-        # cannot be stamped (`stamp` compares the two), so it settles nothing: the section takes another
-        # reconciliation, on a candidate that restores the contract. Without this a section would be stuck for good
-        # (D07 T02 §1, 2026-11-17).
-        unsettled = not ended_gaps(chain[-1]) and contract_changed(record_path, completions[0]["candidate"],
-                                                                    chain[-1]["candidate"])
+        worst = [declared_highest(e["review"]) for e in chain]
+        below = "blocking" in schedule and not review_pin.blocks(schedule, worst[-1])
+        # A reconciliation that ended complete (or below the pin's blocking levels, which would otherwise end
+        # with `filed`) on a candidate whose contract differs from the failed completion's cannot be stamped
+        # (`stamp` compares the two), so it settles nothing: the section takes another reconciliation, on a
+        # candidate that restores the contract. Without this a section would be stuck for good (D07 T02 §1,
+        # 2026-11-17; D00 T04 §1, 2026-11-26).
+        unsettled = len(chain) > 1 and (not ended_gaps(chain[-1]) or below) and contract_changed(
+            record_path, completions[0]["candidate"], chain[-1]["candidate"])
         if not ended_gaps(chain[-1]) and not unsettled:
             raise Refused("the section's reconciliation already returned complete; it needs no further pass")
-        worst = [declared_highest(e["review"]) for e in chain]
         # Only a pin that names its blocking levels ends the loop this way; without the key every gap is repaired.
-        if "blocking" in schedule and not unsettled and not review_pin.blocks(schedule, worst[-1]):
+        if below and not unsettled:
             raise Refused(f"the last pass's worst finding is {worst[-1]}, below the pin's blocking levels "
                           f"({', '.join(schedule['blocking'])}): file its findings and stamp; it takes no further pass")
-        cap = pass_cap(schedule)
+        cap, ships = review_pin.section_cap(schedule, current_schedule(candidate))
         if len(plans) + len(rounds) + len(chain) >= cap:
+            if ships and unsettled:
+                raise Refused(f"the section has spent its {cap} review passes (pass_cap) and ships (at_cap): restore "
+                              f"the section text the failed completion reviewed, rerun the gates, and stamp it capped")
+            if ships:
+                raise Refused(f"the section has spent its {cap} review passes (pass_cap) and ships (at_cap): fix the "
+                              f"last pass's findings, rerun the gates, file what is left, and stamp it capped")
             raise Refused(f"the section has spent its {cap} review passes (pass_cap); it stays blocked")
         stall = review_pin.no_progress_cap(schedule)
         if stall is not None:
@@ -1443,10 +1464,23 @@ def check_three_pass_order(kind, record_path, candidate, schedule):
                 if SEVERITY_RANK[after] < SEVERITY_RANK[before]:
                     break
                 run += 1
+            if run >= stall and ships and unsettled:
+                raise Refused(f"the section's last {run} reconciliations made no progress (no_progress_cap {stall}), "
+                              f"so it ships (at_cap): restore the section text the failed completion reviewed, rerun "
+                              f"the gates, and stamp it capped")
+            if run >= stall and ships:
+                raise Refused(f"the section's last {run} reconciliations made no progress (no_progress_cap {stall}), "
+                              f"so it ships (at_cap): fix the last pass's findings, rerun the gates, file what is "
+                              f"left, and stamp it capped")
             if run >= stall:
                 raise Refused(f"the section's last {run} reconciliations made no progress (no_progress_cap {stall}); "
                               f"it stays blocked")
         recurred = None if unsettled else review_pin.recurrence_stalled(schedule, chain)
+        if recurred and ships:
+            raise Refused(f"a finding that holds the stamp has been reported open in {recurred} passes "
+                          f"(recurrence_cap {schedule['recurrence_cap']}), so the section ships (at_cap): fix the last "
+                          f"pass's findings, redesigning the recurring one, rerun the gates, file what is left, and "
+                          f"stamp it capped")
         if recurred:
             raise Refused(f"a finding that holds the stamp has been reported open in {recurred} passes "
                           f"(recurrence_cap {schedule['recurrence_cap']}), so repairing it again is not converging; "

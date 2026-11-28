@@ -10,7 +10,7 @@ beyond the pin's conventional place beside this file's folder, so a project can 
                                                                     that pass's lenses, one `name: question` per line;
                                                                     the conditional ones only for the files given, the
                                                                     surface-gated ones left out with --no-surface
-    python3 scripts/review_pin.py --caps [--pin <path>]             pass_cap and no_progress_cap
+    python3 scripts/review_pin.py --caps [--pin <path>]             pass_cap, at_cap and the other caps
 
 The pin (`schema_version = 1`) holds `[reviewers.<name>]` (`cli`, `model`, optional `effort`), `[routes]` (one reviewer
 per writer, never of the writer's own model family; the writers are `claude`, `codex` and `agy`, with `gemini` as
@@ -23,6 +23,10 @@ Three-pass (`policy = "three-pass"`): `plan`, exactly one `[[schedule.rounds]]` 
 `reconciliation`, run in that order, the reconciliation only after a completion that returned gaps. It may add:
 
     pass_cap = 33                  the most returned passes a section may take in all (3 to 999; absent reads as 33)
+    at_cap = "hold"                what a section a cap stops with gaps open does: "ship" (absent reads as that) lets
+                                   it stamp with the `capped` verdict once the last pass's findings are fixed or
+                                   filed, "hold" leaves it unstamped. A later pin that ships also lowers the pass_cap
+                                   of sections already under review (`section_cap`)
     no_progress_cap = 3            the most passes in a row that return gaps no less severe than the pass before
     blocking = ["P1", "P2"]        the severities that hold the stamp; absent, every finding does
     [schedule.lenses]              extra lens names, each with the question the reviewer is given
@@ -35,8 +39,9 @@ conditional entry joins exactly the passes that entry names. The round's `design
 may repeat on the round: the round has it only for a section with a surface (`--surface`), so an entry naming it gives
 it to the round of any section that changed a file under its paths, whatever the section's Surface says. The plan
 review's counterpart is the built-in `design-plan` lens. An Antigravity Orchestrator model (`gemini-pro-orchestrator`
-or `gemini-pro-orchestrator-*`) manages its own effort and rejects scheduled efforts on both three-pass and rotation;
-any other Antigravity reviewer's model name must end with every effort a three-pass schedule sets. `effort` is
+or `gemini-pro-orchestrator-*`) manages its own effort and rejects `effort` on both reviewer entries and schedule steps
+(three-pass and rotation); other Antigravity reviewers (such as Gemini 4 Neon) accept explicit `effort` (`low`, `medium`,
+`high`, `xhigh`, `max`) on reviewer entries and on any schedule step, including mixed efforts across steps. `effort` is
 optional everywhere: with a schedule, the step alone decides, and a step
 without one passes no effort to the reviewer's CLI, whose own configuration then decides; without a schedule the
 reviewer's `effort` does, or the CLI's configuration when it has none. Standard library only.
@@ -56,8 +61,12 @@ CLIS = ("codex", "agy", "claude")
 # A reviewer is never of the writer's own model family: its CLI names the family, and so does the writer.
 FAMILY = {"codex": "openai", "agy": "google", "claude": "anthropic"}
 WRITER_FAMILY = {"claude": "anthropic", "codex": "openai", "agy": "google", "gemini": "google"}
-# Antigravity carries the effort in its model name, so it takes none.
-EFFORTS = {"codex": ("low", "medium", "high", "xhigh"), "claude": ("low", "medium", "high", "xhigh", "max")}
+# Valid `--effort` values per CLI; Antigravity Orchestrator models reject `--effort` separately in `check_reviewer_effort` and `check_agy_effort`.
+EFFORTS = {
+    "codex": ("low", "medium", "high", "xhigh"),
+    "claude": ("low", "medium", "high", "xhigh", "max"),
+    "agy": ("low", "medium", "high", "xhigh", "max"),
+}
 MODEL = re.compile(r"^[a-z0-9][a-z0-9.-]*$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 THREE_PASS = "three-pass"
@@ -66,6 +75,9 @@ SECTION_KINDS = ("plan", "round", "completion", "reconciliation")
 SEVERITIES = ("P1", "P2", "P3")
 # What a three-pass pin without `pass_cap` means: the cap the loop had before the key existed.
 DEFAULT_PASS_CAP = 33
+# What a section a cap stops with gaps open does: the first is the default, so no cap parks or blocks a section
+# unless the owner asks for it.
+AT_CAP = ("ship", "hold")
 # Plan, round and completion always run, so a cap below three could never stamp a section.
 MIN_PASS_CAP = 3
 MAX_PASS_CAP = 999
@@ -137,14 +149,16 @@ def check_reviewer_model(name, entry):
 
 
 def check_reviewer_effort(name, entry):
-    """Rests on a sound `cli`: which efforts it takes, and whether it takes one at all."""
+    """Rests on a sound `cli` (and `model` for `agy`): which efforts it takes, and whether it takes one at all."""
     cli = entry["cli"]
+    if "effort" not in entry:
+        return
     if cli == "agy":
-        if "effort" in entry:
-            raise Refused(f"reviewer {name!r}: Antigravity carries the effort in the model name, so set no effort")
-
+        model = entry.get("model")
+        if isinstance(model, str) and is_agy_orchestrator(model):
+            raise Refused(f"reviewer {name!r}: {model} manages its own effort and rejects --effort")
     # Optional: the reviewer's effort is what a pin without a [schedule] runs at; without one, its CLI decides.
-    elif "effort" in entry and not _one_of(entry["effort"], EFFORTS[cli]):
+    if not _one_of(entry["effort"], EFFORTS[cli]):
         raise Refused(f"reviewer {name!r} needs effort = one of {', '.join(EFFORTS[cli])}")
 
 
@@ -343,6 +357,8 @@ def faults(path=PIN, data=None):
             into(per["recurrence_cap"], check_recurrence_cap, schedule)
         elif type(recur) is not int or recur < 2:
             per["recurrence_cap"].append("[schedule] recurrence_cap needs a whole number of passes from 2 to pass_cap")
+    if "at_cap" in schedule:
+        into(per["at_cap"], check_at_cap, schedule)
     if "blocking" in schedule:
         into(per["blocking"], check_blocking, schedule)
     # The one-owner rule and a conditional entry's overlap read the steps' lens lists, not their efforts: a step
@@ -418,7 +434,7 @@ SURFACE_GATED = {"round": ("design",)}
 STEP_KEYS = {"effort", "lenses"}
 ROTATION_KEYS = {"plan", "completion", "rounds", "rotation", "escalation", "severity_stop_after"}
 THREE_PASS_KEYS = {"policy", "plan", "completion", "rounds", "reconciliation"}
-THREE_PASS_OPTIONAL = {"pass_cap", "no_progress_cap", "recurrence_cap", "blocking", "lenses", "conditional"}
+THREE_PASS_OPTIONAL = {"pass_cap", "at_cap", "no_progress_cap", "recurrence_cap", "blocking", "lenses", "conditional"}
 CONDITIONAL_KEYS = {"lenses", "passes", "paths"}
 
 
@@ -477,24 +493,18 @@ def schedule_efforts(schedule):
 
 def check_agy_effort(name, model, schedule):
     """Orchestrator models reject any scheduled effort across both three-pass and rotation schedules; other
-    Antigravity reviewers run at their model name's effort, which must agree with every three-pass step."""
+    Antigravity reviewers (such as Gemini 4 Neon) accept explicit scheduled efforts validated against EFFORTS['agy']."""
     efforts = schedule_efforts(schedule)
     if is_agy_orchestrator(model):
         if efforts:
             raise Refused(f"reviewer {name!r}: {model} manages its own effort and rejects --effort, but the schedule "
                           f"has a pass at effort = {efforts[0]}")
         return
-    if schedule.get("policy") != THREE_PASS:
-        return
-    for effort in efforts:
-        if not model.endswith(f"-{effort}"):
-            raise Refused(f"reviewer {name!r} runs at the effort in its model name {model}, but the schedule has a "
-                          f"pass at effort = {effort}")
 
 
 def check_schedule(schedule, clis):
-    """The review schedule, as strictly as the reviewers: every effort valid for every routed CLI that takes one (an
-    Antigravity reviewer keeps the effort its model name carries), every lens known, every key of the right type."""
+    """The review schedule, as strictly as the reviewers: every effort valid for every routed CLI that takes one,
+    every lens known, every key of the right type."""
     efforts = [e for e in EFFORTS["claude"] if all(e in EFFORTS[cli] for cli in clis if cli in EFFORTS)]
     if not isinstance(schedule, dict):
         raise Refused(f"[schedule] needs exactly {', '.join(sorted(ROTATION_KEYS))}")
@@ -587,6 +597,11 @@ def check_pass_cap(schedule):
     if type(cap) is not int or not MIN_PASS_CAP <= cap <= MAX_PASS_CAP:
         raise Refused(f"[schedule] pass_cap needs a whole number of review passes from {MIN_PASS_CAP} to "
                       f"{MAX_PASS_CAP}")
+
+
+def check_at_cap(schedule):
+    if not _one_of(schedule["at_cap"], AT_CAP):
+        raise Refused(f"[schedule] at_cap needs one of {', '.join(AT_CAP)}")
 
 
 def check_no_progress_cap(schedule):
@@ -691,6 +706,8 @@ def check_three_pass(schedule, efforts):
         check_no_progress_cap(schedule)
     if "recurrence_cap" in schedule:
         check_recurrence_cap(schedule)
+    if "at_cap" in schedule:
+        check_at_cap(schedule)
     if "blocking" in schedule:
         check_blocking(schedule)
     entries = schedule.get("conditional", [])
@@ -723,6 +740,22 @@ def pass_cap(schedule):
     """The most returned review passes a three-pass section may take: plan, round, completion and every
     reconciliation together."""
     return schedule.get("pass_cap", DEFAULT_PASS_CAP)
+
+
+def at_cap(schedule):
+    """What a section a cap stops with gaps open does: "ship" (the default) or "hold"."""
+    return schedule.get("at_cap", AT_CAP[0])
+
+
+def section_cap(schedule, current=None):
+    """(cap, ships) for a section whose own schedule is `schedule`, at a commit whose pin's schedule is `current`
+    (None when it holds no usable pin). A section keeps its own pin, with one exception: a current three-pass pin that
+    ships at its cap ends it at the lower of the two caps, so an owner can stop a chain that is already running.
+    It can only shorten a section, never buy it passes."""
+    cap, ships = pass_cap(schedule), at_cap(schedule) == "ship"
+    if current is not None and current.get("policy") == THREE_PASS and at_cap(current) == "ship":
+        return min(cap, pass_cap(current)), True
+    return cap, ships
 
 
 def no_progress_cap(schedule):
@@ -965,7 +998,7 @@ def main(argv=None):
                         help="With --check: list every independent fault, one line each, instead of the first")
     group.add_argument("--lenses", metavar="KIND", choices=SECTION_KINDS,
                        help="Print that pass's lenses with their questions (three-pass pins)")
-    group.add_argument("--caps", action="store_true", help="Print pass_cap and no_progress_cap (three-pass pins)")
+    group.add_argument("--caps", action="store_true", help="Print pass_cap, at_cap and the other caps (three-pass pins)")
     parser.add_argument("--paths", nargs="*", default=[], metavar="FILE",
                         help="With --lenses: the section's changed files, repository-relative with forward slashes, "
                              "so the conditional lenses that apply to them are listed too")
@@ -998,6 +1031,7 @@ def main(argv=None):
                 print(f"{name}: {table[name]}")
         else:
             print(f"pass_cap {pass_cap(schedule)}")
+            print(f"at_cap {at_cap(schedule)}")
             print(f"no_progress_cap {no_progress_cap(schedule) or 'none'}")
             print(f"recurrence_cap {recurrence_cap(schedule) or 'none'}")
     except Refused as exc:
