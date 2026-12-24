@@ -502,7 +502,7 @@
     },
     "scripts/tests/test_run.py": {
       "kit": "unattended",
-      "sha256": "8a34ff6b42085ceeef2d3d6a8043c5693118b3b03cbf739e3952e71b32cc6706"
+      "sha256": "bc2377a82c5a841e7c7b13fcb7bb592883d00496a6b1907560ea50d68dad5f31"
     },
     "scripts/tests/test_run_kit_tests.py": {
       "kit": "todo",
@@ -518,7 +518,7 @@
     },
     "scripts/tests/test_unattended.py": {
       "kit": "unattended",
-      "sha256": "659e419177512fc859a052a504509eb02827bf2c620225eba9ca9d3d5a95ab78"
+      "sha256": "50c9fb33c3dd7191eed977e7e3c6ccb9d0d0cd809e1ed5183256baf0a8865a44"
     },
     "scripts/tests/test_writer_scorecard.py": {
       "kit": "reviewer",
@@ -538,7 +538,7 @@
     },
     "scripts/unattended-shortcut.ps1": {
       "kit": "unattended",
-      "sha256": "7235ecfe5cf0f3082203813baf1f2a6fcdbf8c94f37de2c0172a47a528aa7e6b"
+      "sha256": "35c88e17f6d693e95071c1fb46915023a7feadf969561a2a5519631ec6859cb2"
     },
     "scripts/verify-agent-tiers.mjs": {
       "kit": "base",
