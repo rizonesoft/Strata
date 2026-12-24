@@ -50,7 +50,7 @@
     },
     ".agents/skills/process-plan/SKILL.md": {
       "kit": "todo",
-      "sha256": "0bf48ad6cf820b819efa088d6e8d80331f34bfe22f94f29b216a82d65ddabc09"
+      "sha256": "1bdbac21c8f2c4981daae658e3526e63457d2fdad14b26a41523aa2c19d76132"
     },
     ".agents/skills/process-todo-file/SKILL.md": {
       "kit": "todo",
@@ -58,7 +58,7 @@
     },
     ".agents/skills/process-todo-section/SKILL.md": {
       "kit": "todo",
-      "sha256": "06462f9b43d063d6e713379497a6014a411ba19283569f24d3448874fbdb9897"
+      "sha256": "2a0c9d4f65d2f29241e3186dc56a3f14af7a354561fa92ccf6dda9a4384cca11"
     },
     ".agents/skills/project-launchers/SKILL.md": {
       "kit": "launchers",
@@ -66,7 +66,7 @@
     },
     ".agents/skills/review-todo-section/SKILL.md": {
       "kit": "todo",
-      "sha256": "f90756f23bffd8849ddf526816d785547582ce6109617e6874907554c7bc9b44"
+      "sha256": "fcec230d96b20808f6bf559f5c10924def0337aee7384a695e6c971a157b8c86"
     },
     ".agents/skills/unattended-run/SKILL.md": {
       "kit": "unattended",
@@ -142,7 +142,7 @@
     },
     ".claude/skills/process-plan/SKILL.md": {
       "kit": "todo",
-      "sha256": "084f7abe4f28e3ca8452e7cfe1402e00a7a18ae53efdb2e4b3c8f4f569d05e09"
+      "sha256": "5e82def7edea99f8b8365a18ff8b881f3b4904a491537677668b6432948bc57b"
     },
     ".claude/skills/process-todo-file/SKILL.md": {
       "kit": "todo",
@@ -150,7 +150,7 @@
     },
     ".claude/skills/process-todo-section/SKILL.md": {
       "kit": "todo",
-      "sha256": "71b3144f3caad96e7c4fdab7cdc096affb78938668d4b591afbfcb370641989e"
+      "sha256": "b9016281a9ae833d5d665de3c17a4a9af1dde055b95e52540518aac4690b9de8"
     },
     ".claude/skills/project-launchers/SKILL.md": {
       "kit": "launchers",
@@ -158,7 +158,7 @@
     },
     ".claude/skills/review-todo-section/SKILL.md": {
       "kit": "todo",
-      "sha256": "dda508e31e5184c025fb0e5e7b37481e92c982be5a524b24baccd58ff1e67ce3"
+      "sha256": "3c5eebd22c3b2ada8e6fd04bdb1118f66a5bbd6dff6b50110bc8842090bea671"
     },
     ".claude/skills/unattended-run/SKILL.md": {
       "kit": "unattended",
@@ -242,7 +242,7 @@
     },
     ".codex/skills/process-plan/SKILL.md": {
       "kit": "todo",
-      "sha256": "1aa701eba1f97225bc567c82abc3c0c52b896923e26fea23e64d9e32919d669a"
+      "sha256": "246c478fbb4ecacb32a1244c98298d6e441f2719bf9a27b75e88f1baf1b8e35f"
     },
     ".codex/skills/process-plan/agents/openai.yaml": {
       "kit": "todo",
@@ -258,7 +258,7 @@
     },
     ".codex/skills/process-todo-section/SKILL.md": {
       "kit": "todo",
-      "sha256": "be6ef9a0135cfeaad4773fd5482c4d6f959561655137576f0d8e96d94ad3063e"
+      "sha256": "fa827999935486d5373cd26ea47f1011e9f4835396fe4f608c817949f53a9c6c"
     },
     ".codex/skills/process-todo-section/agents/openai.yaml": {
       "kit": "todo",
@@ -274,7 +274,7 @@
     },
     ".codex/skills/review-todo-section/SKILL.md": {
       "kit": "todo",
-      "sha256": "ff6af0a2241c9629aca82db8d146f852525ab4b43d57184cc44c1ff3f99e43c5"
+      "sha256": "daf3791216f98a849bd83691d731c7c22c7b5fa5e31f359e5ff00bc9f38cf1dc"
     },
     ".codex/skills/review-todo-section/agents/openai.yaml": {
       "kit": "todo",
@@ -312,9 +312,13 @@
       "kit": "unattended",
       "sha256": "9f9a26216d886ea6173803574dad57f53fcb4d8045b87d9ae96c6181f021064d"
     },
+    ".github/workflows/kit-tests.yml": {
+      "kit": "todo",
+      "sha256": "549478c1f722b9ddf13ef2fe7a8b90393855edd46d3a57931909ccc20e8e84e6"
+    },
     ".github/workflows/pre-commit-commits.yml": {
       "kit": "todo",
-      "sha256": "a4b5bf5f6177f56a8637796d39f09b05c30568c4c87220c9b7adf258a6b9bebc"
+      "sha256": "b7664adb19498ba8b6ee71ebd20d3c46c3e5803e9834cf02373352aedf0f8256"
     },
     "AGENTS.md": {
       "kit": "base",
@@ -342,7 +346,7 @@
     },
     "docs/design-check-prompt.md": {
       "kit": "todo",
-      "sha256": "2252b9562da5811ddd11978828ca0cf38d790f53664927866d901a139027ca62"
+      "sha256": "2fdb4252fbce9e229af8a065a9d40222e78b6bec59e00b2042fd4be4082c378b"
     },
     "docs/launchers.md": {
       "kit": "launchers",
@@ -410,7 +414,7 @@
     },
     "scripts/lib/todo_graph.py": {
       "kit": "todo",
-      "sha256": "62aa190a199c54b4c1f15fcd92580eb7123e616f77f1133458a7cb4be7e31078"
+      "sha256": "8da2369f8658aef5d0ca0bb0f19c8f0261c8a401fb85b23b029bd68e98dd8c0b"
     },
     "scripts/lib/unattended.py": {
       "kit": "unattended",
@@ -588,7 +592,7 @@
         "codex"
       ],
       "host": null,
-      "sdk_commit": "b48bcf4020a055916d95de9aa395158c2d56a28a"
+      "sdk_commit": "521025100695d532e765bcd72545c0fe3b7469ce"
     },
     "unattended": {
       "agents": [
